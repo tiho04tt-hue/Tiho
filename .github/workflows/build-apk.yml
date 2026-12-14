@@ -1,5 +1,6 @@
 
-name: Build TIHO TV 1.4 APK
+
+name: Build TIHO TV 1.5.3 APK
 
 on:
   push:
@@ -35,9 +36,9 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Extract TIHO TV 1.4 source
+      - name: Extract TIHO TV 1.5.3 source
         run: |
-          unzip -q TIHO_TV_1.4_FULL_SOURCE_MONOCHROME.zip -d unpack
+          unzip -q TIHO_TV_1.5.3_AGGRESSIVE_TV_MODE_SOURCE.zip -d unpack
           cp -R unpack/TIHO_TV/. .
 
       - name: Build APK
@@ -46,6 +47,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TIHO_TV_1.4_APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: TIHO_TV_1.5.3_APK
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
