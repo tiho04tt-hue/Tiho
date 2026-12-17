@@ -1,4 +1,5 @@
 
+
 name: Check TIHO signing key
 
 on:
@@ -10,19 +11,21 @@ permissions:
 jobs:
   check-key:
     runs-on: ubuntu-latest
+
     steps:
       - name: Check existing signing key
         env:
           KEY_B64: ${{ secrets.TIHO_KEYSTORE_BASE64 }}
           PASS1: ${{ secrets.TIHO_STORE_PASSWORD }}
           PASS2: ${{ secrets.TIHO_STORE_PASSWORD_ORIGINAL }}
+
         run: |
           set -euo pipefail
 
-          test -n "$KEY_B64" || {
+          if [ -z "$KEY_B64" ]; then
             echo "ERROR: Keystore secret is empty"
             exit 1
-          }
+          fi
 
           printf '%s' "$KEY_B64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/tiho.jks"
 
@@ -43,7 +46,8 @@ jobs:
               p2 = p2.replaceFirst("^TIHO_STORE_PASSWORD_ORIGINAL=", "");
 
               char[][] passwords = {
-                p1.toCharArray(), p2.toCharArray()
+                p1.toCharArray(),
+                p2.toCharArray()
               };
 
               String[] types = {"JKS", "PKCS12"};
@@ -53,6 +57,7 @@ jobs:
                 for (int i = 0; i < passwords.length; i++) {
                   try {
                     KeyStore ks = KeyStore.getInstance(type);
+
                     try (FileInputStream in =
                          new FileInputStream(System.getenv("KEY_FILE"))) {
                       ks.load(in, passwords[i]);
@@ -63,28 +68,40 @@ jobs:
                       ", password candidate " + (i + 1) + ")");
 
                     Enumeration<String> aliases = ks.aliases();
+
                     while (aliases.hasMoreElements()) {
                       String alias = aliases.nextElement();
+
                       if (ks.isKeyEntry(alias)) {
                         System.out.println("KEY ALIAS: " + alias);
+
                         try {
                           Key key = ks.getKey(alias, passwords[i]);
                           System.out.println("PRIVATE KEY: " +
                             (key != null ? "OK" : "NOT FOUND"));
                         } catch (Exception e) {
-                          System.out.println("PRIVATE KEY: PASSWORD DIFFERENT OR INVALID");
+                          System.out.println(
+                            "PRIVATE KEY: password differs or is invalid");
                         }
                       }
                     }
+
                     break;
-                  } catch (Exception ignored) {
+
+                  } catch (Exception e) {
+                    System.out.println("TRY FAILED (" + type +
+                      ", candidate " + (i + 1) + "): " +
+                      e.getClass().getSimpleName() + " - " +
+                      e.getMessage());
                   }
                 }
+
                 if (opened) break;
               }
 
               if (!opened) {
-                System.out.println("STORE: FAILED - neither password candidate opened the file");
+                System.out.println(
+                  "STORE: FAILED - no password candidate opened the file");
                 System.exit(1);
               }
             }
