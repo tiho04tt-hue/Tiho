@@ -1,0 +1,95 @@
+
+name: Check TIHO signing key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check existing signing key
+        env:
+          KEY_B64: ${{ secrets.TIHO_KEYSTORE_BASE64 }}
+          PASS1: ${{ secrets.TIHO_STORE_PASSWORD }}
+          PASS2: ${{ secrets.TIHO_STORE_PASSWORD_ORIGINAL }}
+        run: |
+          set -euo pipefail
+
+          test -n "$KEY_B64" || {
+            echo "ERROR: Keystore secret is empty"
+            exit 1
+          }
+
+          printf '%s' "$KEY_B64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/tiho.jks"
+
+          cat > "$RUNNER_TEMP/CheckKey.java" <<'JAVA'
+          import java.io.*;
+          import java.security.*;
+          import java.util.*;
+
+          public class CheckKey {
+            public static void main(String[] args) throws Exception {
+              String p1 = System.getenv("PASS1");
+              String p2 = System.getenv("PASS2");
+
+              if (p1 == null) p1 = "";
+              if (p2 == null) p2 = "";
+
+              p1 = p1.replaceFirst("^TIHO_STORE_PASSWORD=", "");
+              p2 = p2.replaceFirst("^TIHO_STORE_PASSWORD_ORIGINAL=", "");
+
+              char[][] passwords = {
+                p1.toCharArray(), p2.toCharArray()
+              };
+
+              String[] types = {"JKS", "PKCS12"};
+              boolean opened = false;
+
+              for (String type : types) {
+                for (int i = 0; i < passwords.length; i++) {
+                  try {
+                    KeyStore ks = KeyStore.getInstance(type);
+                    try (FileInputStream in =
+                         new FileInputStream(System.getenv("KEY_FILE"))) {
+                      ks.load(in, passwords[i]);
+                    }
+
+                    opened = true;
+                    System.out.println("STORE: OK (" + type +
+                      ", password candidate " + (i + 1) + ")");
+
+                    Enumeration<String> aliases = ks.aliases();
+                    while (aliases.hasMoreElements()) {
+                      String alias = aliases.nextElement();
+                      if (ks.isKeyEntry(alias)) {
+                        System.out.println("KEY ALIAS: " + alias);
+                        try {
+                          Key key = ks.getKey(alias, passwords[i]);
+                          System.out.println("PRIVATE KEY: " +
+                            (key != null ? "OK" : "NOT FOUND"));
+                        } catch (Exception e) {
+                          System.out.println("PRIVATE KEY: PASSWORD DIFFERENT OR INVALID");
+                        }
+                      }
+                    }
+                    break;
+                  } catch (Exception ignored) {
+                  }
+                }
+                if (opened) break;
+              }
+
+              if (!opened) {
+                System.out.println("STORE: FAILED - neither password candidate opened the file");
+                System.exit(1);
+              }
+            }
+          }
+          JAVA
+
+          export KEY_FILE="$RUNNER_TEMP/tiho.jks"
+          java "$RUNNER_TEMP/CheckKey.java"
